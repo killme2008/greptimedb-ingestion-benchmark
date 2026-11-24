@@ -32,14 +32,19 @@ type protocolWriter struct {
 
 func buildWriters(protocols []string) []protocolWriter {
 	registry := map[string]func() Writer{
-		"grpc":          func() Writer { return &GRPCWriter{} },
-		"grpc_stream":   func() Writer { return &GRPCStreamWriter{} },
-		"grpc_bulk":     func() Writer { return &GRPCBulkWriter{} },
-		"influxdb":      func() Writer { return &InfluxDBWriter{} },
-		"otel":          func() Writer { return &OTelWriter{} },
-		"mysql":         func() Writer { return &MySQLWriter{} },
-		"postgres":      func() Writer { return &PostgresWriter{} },
-		"postgres_copy": func() Writer { return &PostgresCopyWriter{} },
+		"grpc":                    func() Writer { return &GRPCWriter{} },
+		"grpc_stream":             func() Writer { return &GRPCStreamWriter{} },
+		"grpc_bulk":               func() Writer { return &GRPCBulkWriter{} },
+		"influxdb":                func() Writer { return &InfluxDBWriter{} },
+		"otel":                    func() Writer { return &OTelWriter{} },
+		"mysql":                   func() Writer { return &MySQLWriter{} },
+		"postgres":                func() Writer { return &PostgresWriter{} },
+		"postgres_copy":           func() Writer { return &PostgresCopyWriter{} },
+		"postgres_copy_influxdb":  func() Writer { return &PostgresCopyWriter{format: copyInflux} },
+		"postgres_copy_arrow":     func() Writer { return &PostgresCopyWriter{format: copyArrow} },
+		"postgres_copy_otlp":      func() Writer { return &PostgresCopyWriter{format: copyOTLP} },
+		"postgres_copy_jsonl":     func() Writer { return &PostgresCopyWriter{format: copyJSONL} },
+		"postgres_copy_promwrite": func() Writer { return &PostgresCopyWriter{format: copyPromWrite} },
 	}
 
 	var writers []protocolWriter

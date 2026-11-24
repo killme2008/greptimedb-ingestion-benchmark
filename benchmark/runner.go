@@ -287,6 +287,9 @@ func Run(cfg *Config) error {
 				}
 			}
 			expectedRows := result.WarmupRows + measureRows
+			if counter, ok := pw.Writer.(interface{ StoredRows(int) int }); ok {
+				expectedRows = counter.StoredRows(expectedRows)
+			}
 			verifyRowCount(&roundCfg, roundCfg.TableName, expectedRows)
 		}
 	}

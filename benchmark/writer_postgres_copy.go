@@ -15,15 +15,14 @@ import (
 // part matching the TIMESTAMP(3) column precision.
 const pgCopyTimestampLayout = "2006-01-02 15:04:05.000"
 
-// PostgresCopyWriter streams batches as CSV over the PostgreSQL COPY FROM
-// STDIN subprotocol (`COPY <table> FROM STDIN WITH (FORMAT csv)`), using the
-// raw pgconn streaming API instead of pgx's high-level CopyFrom (which uses
-// the binary COPY format, not supported by GreptimeDB).
+// PostgresCopyWriter sends one format-specific payload per COPY statement.
+// pgx's high-level CopyFrom would send PostgreSQL binary tuples instead.
 //
 // A COPY stream owns its connection for the duration of the copy, so each
 // worker goroutine gets a dedicated connection via NewWorker — one connection
 // per worker, the same sizing as the pgxpool-based PostgreSQL INSERT writer.
 type PostgresCopyWriter struct {
+	format  copyFormat
 	cfg     *Config
 	copySQL string
 
@@ -32,21 +31,43 @@ type PostgresCopyWriter struct {
 	buf  bytes.Buffer
 }
 
-func (w *PostgresCopyWriter) Name() string { return "PostgreSQL COPY" }
+func (w *PostgresCopyWriter) Name() string { return copyFormats[w.format].name }
+
+func (w *PostgresCopyWriter) StoredRows(points int) int {
+	if w.format == copyPromWrite {
+		return points * len(fieldNames)
+	}
+	return points
+}
 
 func (w *PostgresCopyWriter) Setup(cfg *Config) error {
 	w.cfg = cfg
-	w.copySQL = fmt.Sprintf("COPY %s FROM STDIN WITH (FORMAT csv)", cfg.TableName)
-
-	// COPY has no auto-create: the table must exist before the stream starts.
-	// Create it over a short-lived connection; workers open their own.
+	spec := copyFormats[w.format]
+	target := ""
+	if spec.tableTarget {
+		target = " " + pgx.Identifier{cfg.TableName}.Sanitize()
+	}
+	w.copySQL = "COPY" + target + " FROM STDIN WITH (FORMAT " + spec.options + ")"
+	var ddl string
+	switch w.format {
+	case copyInflux, copyOTLP:
+		return nil // match the auto-created schemas of the HTTP writers
+	case copyPromWrite:
+		// Pre-create a normal (truncatable) table instead of a logical metric
+		// table so consecutive benchmark rounds always start empty.
+		ddl = fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (greptime_timestamp TIMESTAMP(3) TIME INDEX,
+			greptime_value DOUBLE, host STRING, "region" STRING, datacenter STRING, "service" STRING,
+			"field" STRING, PRIMARY KEY (host, "region", datacenter, "service", "field")) ENGINE=mito`, pgx.Identifier{cfg.TableName}.Sanitize())
+	default:
+		ddl = createTableDDL(cfg.TableName, `"`)
+	}
 	conn, err := connectPostgres(cfg)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 
-	_, err = conn.Exec(context.Background(), createTableDDL(cfg.TableName, `"`))
+	_, err = conn.Exec(context.Background(), ddl)
 	return err
 }
 
@@ -58,6 +79,7 @@ func (w *PostgresCopyWriter) NewWorker() (Writer, error) {
 		return nil, err
 	}
 	return &PostgresCopyWriter{
+		format:  w.format,
 		cfg:     w.cfg,
 		copySQL: w.copySQL,
 		conn:    conn,
@@ -69,10 +91,22 @@ func (w *PostgresCopyWriter) WriteBatch(ctx context.Context, points []DataPoint)
 		return nil
 	}
 
-	// Encode the batch as CSV in table column order: RFC 4180 quoting
-	// (matching arrow-csv's expectations on the server side).
 	w.buf.Reset()
-	cw := csv.NewWriter(&w.buf)
+	if err := copyFormats[w.format].encode(&w.buf, w.cfg.TableName, points); err != nil {
+		return err
+	}
+	tag, err := w.conn.PgConn().CopyFrom(ctx, &w.buf, w.copySQL)
+	if err != nil {
+		return err
+	}
+	if want := w.StoredRows(len(points)); tag.RowsAffected() != int64(want) {
+		return fmt.Errorf("%s: server acknowledged %d rows, expected %d", w.Name(), tag.RowsAffected(), want)
+	}
+	return nil
+}
+
+func encodeCSV(buf *bytes.Buffer, _ string, points []DataPoint) error {
+	cw := csv.NewWriter(buf)
 	record := make([]string, 0, numCols)
 	for _, p := range points {
 		record = record[:0]
@@ -90,23 +124,7 @@ func (w *PostgresCopyWriter) WriteBatch(ctx context.Context, points []DataPoint)
 		}
 	}
 	cw.Flush()
-	if err := cw.Error(); err != nil {
-		return err
-	}
-
-	// Stream the buffer to the server; the connection is exclusively owned
-	// by this copy for its duration and free again once it returns.
-	tag, err := w.conn.PgConn().CopyFrom(ctx, &w.buf, w.copySQL)
-	if err != nil {
-		return err
-	}
-	// GreptimeDB acknowledges the exact written row count; treat a mismatch
-	// as a failure so the benchmark reports it instead of silently losing rows.
-	if tag.RowsAffected() != int64(len(points)) {
-		return fmt.Errorf("%s: server acknowledged %d rows, sent %d",
-			w.Name(), tag.RowsAffected(), len(points))
-	}
-	return nil
+	return cw.Error()
 }
 
 func (w *PostgresCopyWriter) Close() error {

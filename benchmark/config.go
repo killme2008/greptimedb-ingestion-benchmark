@@ -28,7 +28,7 @@ type Config struct {
 	TableName string
 }
 
-var AllProtocols = []string{"grpc", "grpc_stream", "grpc_bulk", "influxdb", "otel", "mysql", "postgres", "postgres_copy"}
+var AllProtocols = []string{"grpc", "grpc_stream", "grpc_bulk", "influxdb", "otel", "mysql", "postgres", "postgres_copy", "postgres_copy_influxdb", "postgres_copy_arrow", "postgres_copy_otlp", "postgres_copy_jsonl", "postgres_copy_promwrite"}
 
 func (c *Config) Validate() error {
 	if c.TotalRows <= 0 {

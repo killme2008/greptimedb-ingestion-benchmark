@@ -13,11 +13,22 @@ A CLI benchmark tool that compares GreptimeDB's ingestion performance across dif
 | OpenTelemetry (OTLP) | `go.opentelemetry.io/otel` v1.42.0 | 4000 | HTTP+Protobuf (Logs) |
 | MySQL INSERT | `go-sql-driver/mysql` v1.9.3 | 4002 | MySQL wire |
 | PostgreSQL INSERT | `jackc/pgx` v5.8.0 | 4003 | PostgreSQL wire |
-| PostgreSQL COPY | `jackc/pgx` v5.8.0 | 4003 | PostgreSQL wire (COPY FROM STDIN, CSV stream) |
+| PostgreSQL COPY (six formats below) | `jackc/pgx` v5.8.0 | 4003 | PostgreSQL COPY FROM STDIN |
 
-All clients use default SDK settings — no connection pool tuning, no buffer size adjustments, no custom timeouts.
+### PostgreSQL COPY formats
 
-> **Note:** `postgres_copy` streams batches via `COPY <table> FROM STDIN WITH (FORMAT csv)` over the PostgreSQL wire protocol (one CSV record per row). It requires a GreptimeDB build with COPY FROM STDIN support (greptimedb#9297); older releases reject the statement.
+Each worker sends **one COPY statement per batch** on a dedicated connection. Timing includes encoding the batch, transferring it, and waiting for the COPY row-count acknowledgement. Use a GreptimeDB build that implements the selected formats; older releases may support CSV only or reject COPY entirely.
+
+| `-protocols` key | Payload and destination |
+|---|---|
+| `postgres_copy` | CSV, no header, into the pre-created benchmark table (original CSV benchmark) |
+| `postgres_copy_influxdb` | InfluxDB line protocol with millisecond timestamps; the measurement names the table, not the COPY statement |
+| `postgres_copy_arrow` | An uncompressed Apache Arrow IPC **stream** containing one record batch; not an IPC file or Flight envelope |
+| `postgres_copy_otlp` | One binary OTLP `ExportLogsServiceRequest`, `signal 'logs'`, targeting the benchmark table with `greptime_identity`, like OTLP/HTTP |
+| `postgres_copy_jsonl` | One JSON object per line, with named fields and an RFC 3339 timestamp |
+| `postgres_copy_promwrite` | One Snappy block containing a v1 Prometheus `WriteRequest`; `__name__` selects the table and the `field` label identifies each of the five measurements |
+
+The comparison uses **input points per second** (the CLI's `Rows/sec`). All formats retain the four tags, five numeric values, and timestamp. OTLP stores one log per input point, not an identical SQL schema. Remote write stores five scalar samples per point in a pre-created Mito table; both its COPY acknowledgement and final table count are checked in samples. OTLP metrics/traces, compression options, and format aliases are not separate benchmarks.
 
 ## Quick Start
 
@@ -75,7 +86,7 @@ GREPTIME_PASSWORD=secret
 ### Benchmark Flags
 
 ```
--protocols         Comma-separated: grpc,grpc_stream,grpc_bulk,influxdb,otel,mysql,postgres,postgres_copy (default: all)
+-protocols         Comma-separated protocol keys (see -help for full list; default: all)
 -total-rows        Total rows to write per protocol (default: 10000000)
 -batch-size        Rows per batch, comma-separated for multiple (default: 1000)
 -concurrency       Number of concurrent workers (default: 5)
@@ -98,7 +109,8 @@ Each protocol writes to its own isolated table to ensure fair comparison:
 | OpenTelemetry | `benchmark_otel` |
 | MySQL INSERT | `benchmark_mysql` |
 | PostgreSQL INSERT | `benchmark_postgres` |
-| PostgreSQL COPY | `benchmark_postgres_copy` |
+| PostgreSQL COPY (CSV) | `benchmark_postgres_copy` |
+| Other COPY formats | `benchmark_<protocol key>` (e.g. `benchmark_postgres_copy_arrow`) |
 
 Schema:
 
@@ -130,5 +142,5 @@ mysql -h 127.0.0.1 -P 4002 -e "SELECT COUNT(*) FROM benchmark_grpc" public
 
 ## Requirements
 
-- Go 1.25+
+- Go 1.26+
 - `curl` and `nc` (for `bin/run.sh`)

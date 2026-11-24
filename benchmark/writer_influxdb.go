@@ -50,26 +50,29 @@ func (w *InfluxDBWriter) Setup(cfg *Config) error {
 func (w *InfluxDBWriter) WriteBatch(ctx context.Context, points []DataPoint) error {
 	influxPoints := make([]*write.Point, len(points))
 	for i, p := range points {
-		influxPoints[i] = influxdb2.NewPoint(
-			w.tableName,
-			map[string]string{
-				"host":       p.Host,
-				"region":     p.Region,
-				"datacenter": p.Datacenter,
-				"service":    p.Service,
-			},
-			map[string]interface{}{
-				"cpu":       p.CPU,
-				"memory":    p.Memory,
-				"disk_util": p.DiskUtil,
-				"net_in":    p.NetIn,
-				"net_out":   p.NetOut,
-			},
-			p.Timestamp,
-		)
+		influxPoints[i] = influxPoint(w.tableName, p)
 	}
-
 	return w.writeAPI.WritePoint(ctx, influxPoints...)
+}
+
+func influxPoint(table string, p DataPoint) *write.Point {
+	return influxdb2.NewPoint(
+		table,
+		map[string]string{
+			"host":       p.Host,
+			"region":     p.Region,
+			"datacenter": p.Datacenter,
+			"service":    p.Service,
+		},
+		map[string]interface{}{
+			"cpu":       p.CPU,
+			"memory":    p.Memory,
+			"disk_util": p.DiskUtil,
+			"net_in":    p.NetIn,
+			"net_out":   p.NetOut,
+		},
+		p.Timestamp,
+	)
 }
 
 func (w *InfluxDBWriter) Close() error {

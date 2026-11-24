@@ -7,16 +7,16 @@ import (
 )
 
 type DataPoint struct {
-	Host       string
-	Region     string
-	Datacenter string
-	Service    string
-	CPU        float64
-	Memory     float64
-	DiskUtil   float64
-	NetIn      float64
-	NetOut     float64
-	Timestamp  time.Time
+	Host       string    `json:"host"`
+	Region     string    `json:"region"`
+	Datacenter string    `json:"datacenter"`
+	Service    string    `json:"service"`
+	CPU        float64   `json:"cpu"`
+	Memory     float64   `json:"memory"`
+	DiskUtil   float64   `json:"disk_util"`
+	NetIn      float64   `json:"net_in"`
+	NetOut     float64   `json:"net_out"`
+	Timestamp  time.Time `json:"ts"`
 }
 
 // generateHosts creates a slice of host names with the given count.
