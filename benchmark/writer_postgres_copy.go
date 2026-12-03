@@ -48,18 +48,9 @@ func (w *PostgresCopyWriter) Setup(cfg *Config) error {
 		target = " " + pgx.Identifier{cfg.TableName}.Sanitize()
 	}
 	w.copySQL = "COPY" + target + " FROM STDIN WITH (FORMAT " + spec.options + ")"
-	var ddl string
 	switch w.format {
-	case copyInflux, copyOTLP:
-		return nil // match the auto-created schemas of the HTTP writers
-	case copyPromWrite:
-		// Pre-create a normal (truncatable) table instead of a logical metric
-		// table so consecutive benchmark rounds always start empty.
-		ddl = fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (greptime_timestamp TIMESTAMP(3) TIME INDEX,
-			greptime_value DOUBLE, host STRING, "region" STRING, datacenter STRING, "service" STRING,
-			"field" STRING, PRIMARY KEY (host, "region", datacenter, "service", "field")) ENGINE=mito`, pgx.Identifier{cfg.TableName}.Sanitize())
-	default:
-		ddl = createTableDDL(cfg.TableName, `"`)
+	case copyInflux, copyOTLP, copyPromWrite:
+		return nil // use the native ingestion path's auto-created table
 	}
 	conn, err := connectPostgres(cfg)
 	if err != nil {
@@ -67,7 +58,7 @@ func (w *PostgresCopyWriter) Setup(cfg *Config) error {
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 
-	_, err = conn.Exec(context.Background(), ddl)
+	_, err = conn.Exec(context.Background(), createTableDDL(cfg.TableName, `"`))
 	return err
 }
 

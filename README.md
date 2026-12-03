@@ -15,6 +15,8 @@ A CLI benchmark tool that compares GreptimeDB's ingestion performance across dif
 | PostgreSQL INSERT | `jackc/pgx` v5.8.0 | 4003 | PostgreSQL wire |
 | PostgreSQL COPY (six formats below) | `jackc/pgx` v5.8.0 | 4003 | PostgreSQL COPY FROM STDIN |
 
+All writers use the same input, batch sizes, and concurrency. Clients use default SDK settings except where the adapters configure connections or transports (for example, SQL connection pools match worker concurrency). The runner supplies a 30-second deadline per batch; streaming writers manage their streams separately.
+
 ### PostgreSQL COPY formats
 
 Each worker sends **one COPY statement per batch** on a dedicated connection. Timing includes encoding the batch, transferring it, and waiting for the COPY row-count acknowledgement. Use a GreptimeDB build that implements the selected formats; older releases may support CSV only or reject COPY entirely.
@@ -28,7 +30,7 @@ Each worker sends **one COPY statement per batch** on a dedicated connection. Ti
 | `postgres_copy_jsonl` | One JSON object per line, with named fields and an RFC 3339 timestamp |
 | `postgres_copy_promwrite` | One Snappy block containing a v1 Prometheus `WriteRequest`; `__name__` selects the table and the `field` label identifies each of the five measurements |
 
-The comparison uses **input points per second** (the CLI's `Rows/sec`). All formats retain the four tags, five numeric values, and timestamp. OTLP stores one log per input point, not an identical SQL schema. Remote write stores five scalar samples per point in a pre-created Mito table; both its COPY acknowledgement and final table count are checked in samples. OTLP metrics/traces, compression options, and format aliases are not separate benchmarks.
+The comparison uses **input points per second** (the CLI's `Rows/sec`). All formats retain the four tags, five numeric values, and timestamp. OTLP stores one log per input point, not an identical SQL schema. Remote write stores five scalar samples per point in the metric-engine logical table auto-created by remote write; both its COPY acknowledgement and final table count are checked in samples. Before each run the benchmark drops only its named metric table, not the shared physical table, because logical tables do not support `TRUNCATE`. OTLP metrics/traces, compression options, and format aliases are not separate benchmarks.
 
 ## Quick Start
 

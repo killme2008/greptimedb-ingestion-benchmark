@@ -24,6 +24,12 @@ type WorkerWriter interface {
 	NewWorker() (Writer, error)
 }
 
+// StoredRowCounter converts successful input points to expected stored rows
+// for writers whose storage model is not one row per point.
+type StoredRowCounter interface {
+	StoredRows(points int) int
+}
+
 // protocolWriter pairs a Writer with its protocol key for table name derivation.
 type protocolWriter struct {
 	Key    string

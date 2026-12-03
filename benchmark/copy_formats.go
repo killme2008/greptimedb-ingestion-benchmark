@@ -12,11 +12,10 @@ import (
 	lp "github.com/influxdata/line-protocol"
 )
 
-// CSV is zero to preserve the original postgres_copy writer and table.
 type copyFormat int
 
 const (
-	copyCSV copyFormat = iota
+	copyCSV copyFormat = iota // Keep CSV the zero value for postgres_copy.
 	copyInflux
 	copyArrow
 	copyOTLP

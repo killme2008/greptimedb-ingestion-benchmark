@@ -2,9 +2,9 @@ package benchmark
 
 import (
 	"bytes"
-	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GreptimeTeam/greptime-proto/go/prometheus/remote"
 	"github.com/apache/arrow/go/v17/arrow"
@@ -19,6 +19,11 @@ import (
 // not catch unit errors or writing one field's value into another column.
 func TestCopyPayloads(t *testing.T) {
 	pts := GenerateData(2, 1, 42)
+	pts[0] = DataPoint{
+		Host: "h", Region: "r", Datacenter: "dc", Service: "svc",
+		CPU: 1.5, Memory: 2, DiskUtil: 3, NetIn: 4, NetOut: 5,
+		Timestamp: time.UnixMilli(1704067200123).UTC(),
+	}
 	pts[1].Host = "host with space,comma"
 	const table = "benchmark_test"
 	encode := func(t *testing.T, format copyFormat) *bytes.Buffer {
@@ -34,11 +39,9 @@ func TestCopyPayloads(t *testing.T) {
 		if len(lines) != len(pts) {
 			t.Fatal(lines)
 		}
-		for i, line := range lines {
-			var got DataPoint
-			if err := json.Unmarshal([]byte(line), &got); err != nil || got != pts[i] {
-				t.Fatalf("row %d: %+v, %v", i, got, err)
-			}
+		const want = `{"host":"h","region":"r","datacenter":"dc","service":"svc","cpu":1.5,"memory":2,"disk_util":3,"net_in":4,"net_out":5,"ts":"2024-01-01T00:00:00.123Z"}`
+		if lines[0] != want {
+			t.Fatalf("first JSONL record:\ngot  %s\nwant %s", lines[0], want)
 		}
 	})
 	t.Run("influxdb", func(t *testing.T) {

@@ -258,8 +258,15 @@ func Run(cfg *Config) error {
 			roundCfg.TableName = "benchmark_" + pw.Key
 			log.Printf("Running benchmark: %s (table: %s, batch=%d)", pw.Writer.Name(), roundCfg.TableName, batchSize)
 
-			// Truncate table from previous runs to ensure fresh insert measurement.
-			truncateTable(&roundCfg, roundCfg.TableName)
+			if pw.Key == "postgres_copy_promwrite" {
+				// Logical metric tables do not support TRUNCATE. Drop only this
+				// benchmark metric; remote write will recreate it on first use.
+				if _, err := execSQL(&roundCfg, "DROP TABLE IF EXISTS "+roundCfg.TableName); err != nil {
+					return fmt.Errorf("reset %s: %w", roundCfg.TableName, err)
+				}
+			} else {
+				truncateTable(&roundCfg, roundCfg.TableName)
+			}
 
 			result, err := RunBenchmark(pw.Writer, &roundCfg, warmupBatches, measureBatches)
 			if err != nil {
@@ -287,7 +294,7 @@ func Run(cfg *Config) error {
 				}
 			}
 			expectedRows := result.WarmupRows + measureRows
-			if counter, ok := pw.Writer.(interface{ StoredRows(int) int }); ok {
+			if counter, ok := pw.Writer.(StoredRowCounter); ok {
 				expectedRows = counter.StoredRows(expectedRows)
 			}
 			verifyRowCount(&roundCfg, roundCfg.TableName, expectedRows)
